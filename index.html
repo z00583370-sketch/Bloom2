@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>я люблю тебя</title>
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden}
+  #c{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
+  #send{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);
+    background:rgba(255,60,140,.14);border:1px solid rgba(255,90,160,.45);
+    color:#ffb9d4;font:600 15px system-ui,-apple-system,sans-serif;
+    padding:11px 24px;border-radius:26px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+  #send:active{background:rgba(255,60,140,.3)}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<button id="send">я люблю тебя 🌸</button>
+<script>
+const cv=document.getElementById('c'),ctx=cv.getContext('2d');
+let W=0,H=0,DPR=1,R=0;
+function resize(){
+  DPR=Math.min(window.devicePixelRatio||1,2);
+  W=innerWidth;H=innerHeight;
+  cv.width=Math.round(W*DPR);cv.height=Math.round(H*DPR);
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  R=Math.min(W,H)*0.46;
+}
+addEventListener('resize',resize);resize();
+
+const LAYERS=[[3,.34],[4,.52],[4,.70],[5,.88]];
+const FRAGS=['я','люблю','тебя','люб','теб','ляю','юбл','юб','ебя','·','.','*','·теб','·люб','·я'];
+const U=13,V=6;
+const T1=3800,T2=9000,T3=11800,LOOP=12600;
+
+function ease(t){return t*t*(3-2*t)}
+function rnd(a){return a[Math.floor(Math.random()*a.length)]}
+
+function build(){
+  const parts=[];
+  for(let layer=0;layer<LAYERS.length;layer++){
+    const k=LAYERS[layer][0],length=LAYERS[layer][1];
+    for(let i=0;i<k;i++){
+      const th0=2*Math.PI*i/k+layer*0.13;
+      for(let ui=0;ui<U;ui++){
+        const u=(ui+0.5)/U;
+        for(let vi=0;vi<V;vi++){
+          const v=(vi/(V-1)-0.5)*2;
+          const edge=1-Math.pow(Math.min(1,Math.abs(v)),1.7);
+          const core=Math.pow(Math.sin(Math.PI*u),0.5);
+          const face=0.42+0.58*Math.cos(th0);
+          let B=edge*core*(0.40+0.95*face);
+          B=B*(0.45+0.85*u);
+          B=Math.min(1,Math.max(0,B));
+          parts.push({layer,i,u,v,B,ch:rnd(FRAGS),seed:Math.random()});
+        }
+      }
+    }
+  }
+  return parts;
+}
+let parts=build();
+
+const NPAL=40;
+const PAL=[];
+for(let n=0;n<NPAL;n++){
+  const d=n/(NPAL-1);
+  let c;
+  if(d<0.60){
+    const t=d/0.60;
+    c=[120+(255-120)*t, 5+(55-5)*t, 50+(140-50)*t];
+  }else{
+    const t=(d-0.60)/0.40;
+    c=[255, 55+(248-55)*t, 140+(252-140)*t];
+  }
+  PAL.push('rgb('+Math.round(c[0])+','+Math.round(c[1])+','+Math.round(c[2])+')');
+}
+function colIdx(B){return Math.max(0,Math.min(NPAL-1,Math.round(B*(NPAL-1))))}
+
+function petalPos(p,bloom,sway){
+  const k=LAYERS[p.layer][0],length=LAYERS[p.layer][1];
+  const g=ease(bloom);
+  const th=2*Math.PI*p.i/k+p.layer*0.13+sway;
+  const ln=length*g;
+  const u=p.u;
+  const w=ln*0.46*Math.pow(Math.max(1e-6,Math.sin(Math.PI*u)),0.6);
+  const r=(0.08+0.92*u)*ln;
+  const x=Math.cos(th)*r-Math.sin(th)*p.v*w;
+  const y=Math.sin(th)*r+Math.cos(th)*p.v*w;
+  return [x,y];
+}
+
+let t0=performance.now(),lastShuffle=0;
+const HEADLESS=navigator.webdriver===true;
+let framesLeft=HEADLESS?3:Infinity;
+function frame(now){
+  if(framesLeft<=0)return;
+  framesLeft--;
+  if(!HEADLESS)requestAnimationFrame(frame);
+  const t=(now-t0)%LOOP;
+  let bloom,alpha=1,fall=0;
+  if(t<T1){bloom=ease(Math.max(0,(t-300)/(T1-300)));}
+  else if(t<T2){bloom=1;}
+  else if(t<T3){const dt=(t-T2)/(T3-T2);bloom=1;alpha=1-dt;fall=dt*dt;}
+  else{bloom=1;alpha=0;}
+  if(t<T1&&t<300){alpha=t/300*0.35;}
+
+  if(now-lastShuffle>160){
+    lastShuffle=now;
+    for(let n=0;n<parts.length;n++){
+      if(Math.random()<0.09){parts[n].ch=rnd(FRAGS);}
+    }
+  }
+
+  ctx.globalCompositeOperation='source-over';
+  ctx.globalAlpha=1;
+  ctx.fillStyle='#000';
+  ctx.fillRect(0,0,W,H);
+
+  const sway=0.10*Math.sin(now*0.0006);
+  const glow=ctx.createRadialGradient(W/2,H*0.48,0,W/2,H*0.48,R*1.6);
+  glow.addColorStop(0,'rgba(255,40,130,'+(0.10*bloom*alpha).toFixed(3)+')');
+  glow.addColorStop(1,'rgba(255,40,130,0)');
+  ctx.fillStyle=glow;ctx.fillRect(0,0,W,H);
+
+  ctx.globalCompositeOperation='lighter';
+  ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.shadowColor='rgba(255,30,110,0.55)';
+  ctx.shadowBlur=4;
+
+  let lastFont='';
+  for(let n=0;n<parts.length;n++){
+    const p=parts[n];
+    if(alpha<=0.01)break;
+    const pos=petalPos(p,bloom,sway);
+    const sx=W/2+pos[0]*R/0.95;
+    let sy=H*0.48-pos[1]*R/0.95;
+    let a=alpha*(0.55+0.45*p.B)*(0.7+0.3*bloom);
+    let ch=p.ch,size=Math.max(3.5,(0.016+0.034*p.B)*R);
+    if(fall>0){
+      sy+=fall*R*0.9*(0.4+p.seed);
+      if(fall>0.55){ch='·';size=Math.max(3,R*0.02);}
+    }
+    if(a<=0.01)continue;
+    ctx.globalAlpha=Math.min(1,a);
+    const fs=Math.round(size);
+    if(fs!==lastFont){ctx.font=fs+'px monospace';lastFont=String(fs);}
+    ctx.fillStyle=PAL[colIdx(p.B)];
+    ctx.fillText(ch,sx,sy);
+  }
+  ctx.globalAlpha=1;ctx.shadowBlur=0;
+}
+requestAnimationFrame(frame);
+
+if(window.Telegram&&Telegram.WebApp){
+  Telegram.WebApp.ready();
+  Telegram.WebApp.expand();
+  try{Telegram.WebApp.setHeaderColor('#000000');Telegram.WebApp.setBackgroundColor('#000000');}catch(e){}
+}
+document.getElementById('send').addEventListener('click',function(){
+  if(window.Telegram&&Telegram.WebApp&&Telegram.WebApp.sendData){
+    Telegram.WebApp.sendData('love');
+  }
+});
+</script>
+</body>
+</html>
